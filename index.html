@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Zeszyt Wizyt</title>
+<link href="https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#fdfcf7;--ink:#1d2a4d;--mute:#59647f;--line:#c9d8ee;--red:#c4444f;--blue:#2749a8;--on:#fff;--ok:#1d7447;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#141a28;--ink:#e9edf8;--mute:#a7b1c9;--line:#2d3a58;--red:#ee7f88;--blue:#93adff;--on:#111827;--ok:#72d3a0;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#141a28;--ink:#e9edf8;--mute:#a7b1c9;--line:#2d3a58;--red:#ee7f88;--blue:#93adff;--on:#111827;--ok:#72d3a0;color-scheme:dark}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 "Nunito Sans",system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:16px}
+h1{margin:0;font-weight:900}.mute{color:var(--mute);margin:4px 0}
+button,input,select{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--mute);border-radius:6px;padding:8px 10px}
+button{cursor:pointer}.main{background:var(--blue);color:var(--on);border-color:var(--blue);font-weight:700}
+nav{display:flex;gap:8px;align-items:center;justify-content:space-between;margin:12px 0}
+#days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}#days button{padding:6px 0}#days [aria-pressed=true]{background:var(--blue);color:var(--on)}
+.row{display:flex;gap:10px;align-items:center;border-bottom:1px solid var(--line);min-height:52px;padding:4px 0}
+.time{width:56px;border-right:2px solid var(--red);font-weight:700;align-self:stretch;display:flex;align-items:center}
+.who{flex:1;min-width:0;overflow-wrap:anywhere}.free{border:0;color:var(--mute);text-align:left;flex:1}
+.paid{color:var(--ok);border-color:var(--ok);font-weight:700}
+dialog{background:var(--bg);color:var(--ink);border:1px solid var(--mute);border-radius:10px;width:min(92vw,360px)}
+dialog input,dialog select{width:100%;margin:4px 0 10px}
+#sum{font-weight:700;margin:14px 0}
+</style>
+</head>
+<body>
+<main>
+<h1>Zeszyt Wizyt</h1>
+<p class="mute">Prototyp. Używaj tylko zmyślonych danych.</p>
+<nav><button id="prev" aria-label="Poprzedni tydzień">‹</button><strong id="title"></strong><button id="next" aria-label="Następny tydzień">›</button></nav>
+<div id="days"></div>
+<div id="list"></div>
+<div id="sum"></div>
+</main>
+<dialog id="dlg"><form method="dialog" id="form">
+<h2 id="dh"></h2>
+<label>Klient<input id="name" required></label>
+<label>Telefon<input id="tel" type="tel"></label>
+<label>Cena (zł)<input id="price" type="number" min="0" value="200"></label>
+<label>Płatność<select id="pay"><option value="">Nieopłacone</option><option>Gotówka</option><option>Karta</option><option>BLIK</option></select></label>
+<button class="main">Zapisz</button>
+<button type="button" id="sms">Przypomnienie</button>
+<button type="button" id="del">Usuń</button>
+<button type="button" id="close">Zamknij</button>
+<p id="note" class="mute" role="status"></p>
+</form></dialog>
+<script>
+const $=id=>document.getElementById(id);
+const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+let day=new Date();day.setHours(12,0,0,0);let key;
+let data={[iso(day)+' 09:00']:{name:'Anna Przykładowa',tel:'000 000 000',price:'200',pay:'BLIK'},[iso(day)+' 11:00']:{name:'Jan Testowy',tel:'',price:'350',pay:''}};
+try{data=JSON.parse(localStorage.getItem('zeszyt'))||data}catch(e){}
+const save=()=>{try{localStorage.setItem('zeszyt',JSON.stringify(data))}catch(e){}};
+const el=(tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e};
+function render(){
+  $('title').textContent=day.toLocaleDateString('pl-PL',{day:'numeric',month:'long',year:'numeric'});
+  const mon=new Date(day);mon.setDate(day.getDate()-(day.getDay()+6)%7);
+  $('days').replaceChildren(...['Pn','Wt','Śr','Cz','Pt','So','Nd'].map((n,i)=>{const d=new Date(mon);d.setDate(mon.getDate()+i);const b=el('button',n+' '+d.getDate());b.setAttribute('aria-pressed',iso(d)===iso(day));b.onclick=()=>{day=d;render()};return b}));
+  let paid=0,due=0;
+  const rows=[];
+  for(let h=8;h<=18;h++){
+    const t=String(h).padStart(2,'0')+':00',k=iso(day)+' '+t,v=data[k],r=el('div','','row');
+    r.append(el('span',t,'time'));
+    if(v){
+      v.pay?paid+=+v.price:due+=+v.price;
+      const w=el('button',v.name,'who free');w.style.color='var(--ink)';w.onclick=()=>open(k);
+      r.append(w,el('button',v.price+' zł · '+(v.pay||'do zapłaty'),v.pay?'paid':''));
+      r.lastChild.onclick=()=>open(k);
+    }else{const f=el('button','+ wpisz wizytę','free');f.onclick=()=>open(k);r.append(f)}
+    rows.push(r);
+  }
+  $('list').replaceChildren(...rows);
+  $('sum').textContent=`Tego dnia: zapłacone ${paid} zł, do zapłaty ${due} zł`;
+}
+function open(k){
+  key=k;const v=data[k]||{name:'',tel:'',price:'200',pay:''};
+  for(const f of ['name','tel','price','pay'])$(f).value=v[f];
+  $('dh').textContent='Wizyta, godz. '+k.slice(11);$('note').textContent='';
+  $('del').hidden=$('sms').hidden=!data[k];$('del').textContent='Usuń';$('dlg').showModal();
+}
+$('form').onsubmit=()=>{data[key]={name:$('name').value,tel:$('tel').value,price:$('price').value||'0',pay:$('pay').value};save();render()};
+$('del').onclick=()=>{if($('del').textContent==='Usuń'){$('del').textContent='Na pewno usunąć?';return}delete data[key];save();render();$('dlg').close()};
+$('sms').onclick=()=>$('note').textContent=`Podgląd SMS (nic nie jest wysyłane): „Przypominamy o wizycie ${key.slice(0,10)} o ${key.slice(11)}.”`;
+$('close').onclick=()=>$('dlg').close();
+$('prev').onclick=()=>{day.setDate(day.getDate()-7);render()};
+$('next').onclick=()=>{day.setDate(day.getDate()+7);render()};
+render();
+</script>
+</body>
+</html>
