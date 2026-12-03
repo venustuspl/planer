@@ -6,20 +6,26 @@
 <title>Zeszyt Wizyt</title>
 <link href="https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@400;700;900&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#fdfcf7;--ink:#1d2a4d;--mute:#59647f;--line:#c9d8ee;--red:#c4444f;--blue:#2749a8;--on:#fff;--ok:#1d7447;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#141a28;--ink:#e9edf8;--mute:#a7b1c9;--line:#2d3a58;--red:#ee7f88;--blue:#93adff;--on:#111827;--ok:#72d3a0;color-scheme:dark}}
-:root[data-theme=dark]{--bg:#141a28;--ink:#e9edf8;--mute:#a7b1c9;--line:#2d3a58;--red:#ee7f88;--blue:#93adff;--on:#111827;--ok:#72d3a0;color-scheme:dark}
+:root{--bg:#fdfcf7;--ink:#1d2a4d;--mute:#59647f;--line:#c9d8ee;--red:#c4444f;--blue:#2749a8;--on:#fff;--ok:#1d7447;--tab:#e9eef8;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#141a28;--ink:#e9edf8;--mute:#a7b1c9;--line:#2d3a58;--red:#ee7f88;--blue:#93adff;--on:#111827;--ok:#72d3a0;--tab:#202a42;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#141a28;--ink:#e9edf8;--mute:#a7b1c9;--line:#2d3a58;--red:#ee7f88;--blue:#93adff;--on:#111827;--ok:#72d3a0;--tab:#202a42;color-scheme:dark}
 *{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 "Nunito Sans",system-ui,sans-serif}
 main{max-width:640px;margin:auto;padding:16px}
 h1{margin:0;font-weight:900}.mute{color:var(--mute);margin:4px 0}
 button,input,select{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--mute);border-radius:6px;padding:8px 10px}
 button{cursor:pointer}.main{background:var(--blue);color:var(--on);border-color:var(--blue);font-weight:700}
+#tabs{display:flex;gap:4px;margin-top:12px;overflow-x:auto;border-bottom:2px solid var(--blue)}
+#tabs button{flex:none;background:var(--tab);border:1px solid var(--line);border-bottom:0;border-radius:10px 10px 0 0;padding:8px 14px;color:var(--mute);font-weight:700;white-space:nowrap}
+#tabs button[aria-selected=true]{background:var(--blue);color:var(--on);border-color:var(--blue)}
 nav{display:flex;gap:8px;align-items:center;justify-content:space-between;margin:12px 0}
 #days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}#days button{padding:6px 0}#days [aria-pressed=true]{background:var(--blue);color:var(--on)}
-.row{display:flex;gap:10px;align-items:center;border-bottom:1px solid var(--line);min-height:52px;padding:4px 0}
+.row{display:flex;gap:10px;align-items:center;border-bottom:1px solid var(--line);min-height:46px;padding:2px 0}
+.row.half{border-bottom-style:dashed}
 .time{width:56px;border-right:2px solid var(--red);font-weight:700;align-self:stretch;display:flex;align-items:center}
-.who{flex:1;min-width:0;overflow-wrap:anywhere}.free{border:0;color:var(--mute);text-align:left;flex:1}
+.half .time{font-weight:400;color:var(--mute);border-right-color:var(--line)}
+.free{border:0;color:var(--mute);text-align:left;flex:1;min-width:0;overflow-wrap:anywhere}
+.who{color:var(--ink);font-weight:700}
 .paid{color:var(--ok);border-color:var(--ok);font-weight:700}
 dialog{background:var(--bg);color:var(--ink);border:1px solid var(--mute);border-radius:10px;width:min(92vw,360px)}
 dialog input,dialog select{width:100%;margin:4px 0 10px}
@@ -30,6 +36,7 @@ dialog input,dialog select{width:100%;margin:4px 0 10px}
 <main>
 <h1>Zeszyt Wizyt</h1>
 <p class="mute">Prototyp. Używaj tylko zmyślonych danych.</p>
+<div id="tabs" role="tablist" aria-label="Dentyści"></div>
 <nav><button id="prev" aria-label="Poprzedni tydzień">‹</button><strong id="title"></strong><button id="next" aria-label="Następny tydzień">›</button></nav>
 <div id="days"></div>
 <div id="list"></div>
@@ -49,41 +56,51 @@ dialog input,dialog select{width:100%;margin:4px 0 10px}
 </form></dialog>
 <script>
 const $=id=>document.getElementById(id);
+const DOCS=['Dentysta A','Dentysta B','Dentysta C'];
 const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
-let day=new Date();day.setHours(12,0,0,0);let key;
-let data={[iso(day)+' 09:00']:{name:'Anna Przykładowa',tel:'000 000 000',price:'200',pay:'BLIK'},[iso(day)+' 11:00']:{name:'Jan Testowy',tel:'',price:'350',pay:''}};
-try{data=JSON.parse(localStorage.getItem('zeszyt'))||data}catch(e){}
-const save=()=>{try{localStorage.setItem('zeszyt',JSON.stringify(data))}catch(e){}};
+const pad=n=>String(n).padStart(2,'0');
+let day=new Date();day.setHours(12,0,0,0);
+let doc=0,key;
+// klucz wizyty: "numer dentysty|RRRR-MM-DD GG:MM"
+let data={['0|'+iso(day)+' 09:00']:{name:'Anna Przykładowa',tel:'000 000 000',price:'200',pay:'BLIK'},['0|'+iso(day)+' 09:30']:{name:'Jan Testowy',tel:'',price:'350',pay:''},['1|'+iso(day)+' 10:00']:{name:'Ewa Zmyślona',tel:'',price:'120',pay:'Karta'}};
+try{
+  const s=JSON.parse(localStorage.getItem('zeszyt2'));
+  if(s)data=s;
+  else{const old=JSON.parse(localStorage.getItem('zeszyt'));
+    if(old){data={};for(const k in old)data['0|'+k]=old[k]}}
+}catch(e){}
+const save=()=>{try{localStorage.setItem('zeszyt2',JSON.stringify(data))}catch(e){}};
 const el=(tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e};
 function render(){
+  $('tabs').replaceChildren(...DOCS.map((n,i)=>{const b=el('button',n);b.setAttribute('role','tab');b.setAttribute('aria-selected',i===doc);b.onclick=()=>{doc=i;render()};return b}));
   $('title').textContent=day.toLocaleDateString('pl-PL',{day:'numeric',month:'long',year:'numeric'});
   const mon=new Date(day);mon.setDate(day.getDate()-(day.getDay()+6)%7);
   $('days').replaceChildren(...['Pn','Wt','Śr','Cz','Pt','So','Nd'].map((n,i)=>{const d=new Date(mon);d.setDate(mon.getDate()+i);const b=el('button',n+' '+d.getDate());b.setAttribute('aria-pressed',iso(d)===iso(day));b.onclick=()=>{day=d;render()};return b}));
-  let paid=0,due=0;
-  const rows=[];
-  for(let h=8;h<=18;h++){
-    const t=String(h).padStart(2,'0')+':00',k=iso(day)+' '+t,v=data[k],r=el('div','','row');
+  let paid=0,due=0;const rows=[];
+  for(let h=8;h<19;h++)for(const m of [0,30]){
+    const t=pad(h)+':'+pad(m),k=doc+'|'+iso(day)+' '+t,v=data[k];
+    const r=el('div','','row'+(m?' half':''));
     r.append(el('span',t,'time'));
     if(v){
       v.pay?paid+=+v.price:due+=+v.price;
-      const w=el('button',v.name,'who free');w.style.color='var(--ink)';w.onclick=()=>open(k);
-      r.append(w,el('button',v.price+' zł · '+(v.pay||'do zapłaty'),v.pay?'paid':''));
-      r.lastChild.onclick=()=>open(k);
+      const w=el('button',v.name,'free who');w.onclick=()=>open(k);
+      const p=el('button',v.price+' zł · '+(v.pay||'do zapłaty'),v.pay?'paid':'');p.onclick=()=>open(k);
+      r.append(w,p);
     }else{const f=el('button','+ wpisz wizytę','free');f.onclick=()=>open(k);r.append(f)}
     rows.push(r);
   }
   $('list').replaceChildren(...rows);
-  $('sum').textContent=`Tego dnia: zapłacone ${paid} zł, do zapłaty ${due} zł`;
+  $('sum').textContent=`${DOCS[doc]}, ten dzień: zapłacone ${paid} zł, do zapłaty ${due} zł`;
 }
 function open(k){
   key=k;const v=data[k]||{name:'',tel:'',price:'200',pay:''};
   for(const f of ['name','tel','price','pay'])$(f).value=v[f];
-  $('dh').textContent='Wizyta, godz. '+k.slice(11);$('note').textContent='';
+  $('dh').textContent=DOCS[doc]+', godz. '+k.slice(13);$('note').textContent='';
   $('del').hidden=$('sms').hidden=!data[k];$('del').textContent='Usuń';$('dlg').showModal();
 }
 $('form').onsubmit=()=>{data[key]={name:$('name').value,tel:$('tel').value,price:$('price').value||'0',pay:$('pay').value};save();render()};
 $('del').onclick=()=>{if($('del').textContent==='Usuń'){$('del').textContent='Na pewno usunąć?';return}delete data[key];save();render();$('dlg').close()};
-$('sms').onclick=()=>$('note').textContent=`Podgląd SMS (nic nie jest wysyłane): „Przypominamy o wizycie ${key.slice(0,10)} o ${key.slice(11)}.”`;
+$('sms').onclick=()=>$('note').textContent=`Podgląd SMS (nic nie jest wysyłane): „Przypominamy o wizycie ${key.slice(2,12)} o ${key.slice(13)}.”`;
 $('close').onclick=()=>$('dlg').close();
 $('prev').onclick=()=>{day.setDate(day.getDate()-7);render()};
 $('next').onclick=()=>{day.setDate(day.getDate()+7);render()};
