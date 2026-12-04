@@ -1,40 +1,52 @@
 <!doctype html>
-<html lang="pl">
+<html lang="pl" data-profile="dentRadzymin">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Zeszyt Wizyt</title>
+<title>Dent planer</title>
 <link href="https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@400;700;900&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#fdfcf7;--ink:#1d2a4d;--mute:#59647f;--line:#c9d8ee;--red:#c4444f;--blue:#2749a8;--on:#fff;--ok:#1d7447;--tab:#e9eef8;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#141a28;--ink:#e9edf8;--mute:#a7b1c9;--line:#2d3a58;--red:#ee7f88;--blue:#93adff;--on:#111827;--ok:#72d3a0;--tab:#202a42;color-scheme:dark}}
-:root[data-theme=dark]{--bg:#141a28;--ink:#e9edf8;--mute:#a7b1c9;--line:#2d3a58;--red:#ee7f88;--blue:#93adff;--on:#111827;--ok:#72d3a0;--tab:#202a42;color-scheme:dark}
+/* ===== Kolory bazowe (neutralne). Profil klienta nadpisuje je niżej. ===== */
+:root{--bg:#f7f7f7;--ink:#1a1a1a;--mute:#5c5c5c;--line:#d6d6d6;--brand:#333;--accent:#0b5cad;--on:#fff;--ok:#1d7447;--tab:#e7e7e7;--hover:#ececec;--surface:#ffffff;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+
+/* ===== PROFIL: dentRadzymin (kolory wzorowane na kass-dent.pl, odczytane ze zdjęcia, nie z kodu strony) =====
+   Aby dodać klienta: skopiuj oba bloki, zmień nazwę profilu i kolory,
+   a w JS (PROFILES) dodaj wpis o tej samej nazwie. */
+[data-profile="dentRadzymin"]{--bg:#B89B6A;--surface:#f6f1e6;--ink:#17342a;--mute:#27352d;--line:#8f7547;--brand:#1d4034;--accent:#2a7d4f;--on:#ffffff;--ok:#1d7447;--tab:#cdb68a;--hover:#c4a974}
+
 *{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 "Nunito Sans",system-ui,sans-serif}
-main{max-width:640px;margin:auto;padding:16px}
-h1{margin:0;font-weight:900}.mute{color:var(--mute);margin:4px 0}
-button,input,select{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--mute);border-radius:6px;padding:8px 10px}
-button{cursor:pointer}.main{background:var(--blue);color:var(--on);border-color:var(--blue);font-weight:700}
-#tabs{display:flex;gap:4px;margin-top:12px;overflow-x:auto;border-bottom:2px solid var(--blue)}
-#tabs button{flex:none;background:var(--tab);border:1px solid var(--line);border-bottom:0;border-radius:10px 10px 0 0;padding:8px 14px;color:var(--mute);font-weight:700;white-space:nowrap}
-#tabs button[aria-selected=true]{background:var(--blue);color:var(--on);border-color:var(--blue)}
+.band{background:var(--brand);color:var(--on);padding:12px 16px}
+.band div{max-width:720px;margin:auto;display:flex;align-items:center;gap:12px;justify-content:space-between}
+.band h1{margin:0;font-size:1.25rem;font-weight:900}.band img{max-height:36px;display:block}
+.band span{opacity:.85;font-size:.9rem}
+main{max-width:720px;margin:auto;padding:12px 16px 24px}
+.mute{color:var(--mute);margin:4px 0}
+button,input,select{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--mute);border-radius:6px;padding:8px 10px}
+button{cursor:pointer}
+.main{background:var(--accent);color:var(--on);border-color:var(--accent);font-weight:700}
+#tabs{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px;padding-bottom:0;border-bottom:2px solid var(--brand)}
+#tabs button{background:var(--tab);border:1px solid var(--line);border-bottom:0;border-radius:10px 10px 0 0;padding:6px 10px;color:var(--mute);font-weight:700;white-space:nowrap;font-size:.9rem}
+#tabs button[aria-selected=true]{background:var(--brand);color:var(--on);border-color:var(--brand)}
 nav{display:flex;gap:8px;align-items:center;justify-content:space-between;margin:12px 0}
-#days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}#days button{padding:6px 0}#days [aria-pressed=true]{background:var(--blue);color:var(--on)}
+#days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}#days button{padding:6px 0}
+#days [aria-pressed=true]{background:var(--brand);color:var(--on);border-color:var(--brand)}
 .row{display:flex;gap:10px;align-items:center;border-bottom:1px solid var(--line);min-height:46px;padding:2px 0}
 .row.half{border-bottom-style:dashed}
-.time{width:56px;border-right:2px solid var(--red);font-weight:700;align-self:stretch;display:flex;align-items:center}
+.time{width:56px;border-right:2px solid var(--accent);font-weight:700;align-self:stretch;display:flex;align-items:center}
 .half .time{font-weight:400;color:var(--mute);border-right-color:var(--line)}
-.free{border:0;color:var(--mute);text-align:left;flex:1;min-width:0;overflow-wrap:anywhere}
+.free{border:0;color:var(--mute);text-align:left;flex:1;min-width:0;overflow-wrap:anywhere;background:transparent}
+.free:hover{background:var(--hover)}
 .who{color:var(--ink);font-weight:700}
 .paid{color:var(--ok);border-color:var(--ok);font-weight:700}
-dialog{background:var(--bg);color:var(--ink);border:1px solid var(--mute);border-radius:10px;width:min(92vw,360px)}
+dialog{background:var(--surface);color:var(--ink);border:1px solid var(--mute);border-radius:10px;width:min(92vw,360px)}
 dialog input,dialog select{width:100%;margin:4px 0 10px}
 #sum{font-weight:700;margin:14px 0}
 </style>
 </head>
 <body>
+<header class="band"><div><img id="logo" alt="" hidden><h1 id="appName">Dent planer</h1><span id="clinic"></span></div></header>
 <main>
-<h1>Zeszyt Wizyt</h1>
 <p class="mute">Prototyp. Używaj tylko zmyślonych danych.</p>
 <div id="tabs" role="tablist" aria-label="Dentyści"></div>
 <nav><button id="prev" aria-label="Poprzedni tydzień">‹</button><strong id="title"></strong><button id="next" aria-label="Następny tydzień">›</button></nav>
@@ -55,31 +67,53 @@ dialog input,dialog select{width:100%;margin:4px 0 10px}
 <p id="note" class="mute" role="status"></p>
 </form></dialog>
 <script>
+/* ===== KONFIGURACJA PROFILI ===== */
+const PROFILES={
+  dentRadzymin:{
+    appName:'Dent planer',
+    clinicName:'Kass Dent Radzymin',
+    logo:'',            // adres obrazka logo (puste = bez logo)
+    dentists:20,
+    dentistNames:[],    // opcjonalnie np. ['Dr Kowalska','Dr Nowak']; brakujące to "Dentysta N"
+    openHour:8,
+    closeHour:20,       // ostatnia wizyta zaczyna się 30 min przed zamknięciem (19:30)
+    slotMinutes:30
+  }
+};
+const PROFILE='dentRadzymin';   // zmień razem z data-profile w <html>
+const P=PROFILES[PROFILE];
+document.documentElement.dataset.profile=PROFILE;
+document.title=P.appName;
+
 const $=id=>document.getElementById(id);
-const DOCS=['Dentysta A','Dentysta B','Dentysta C'];
+$('appName').textContent=P.appName;$('clinic').textContent=P.clinicName;
+if(P.logo){$('logo').src=P.logo;$('logo').alt=P.clinicName;$('logo').hidden=false}
+const DOCS=Array.from({length:P.dentists},(_,i)=>P.dentistNames[i]||'Dentysta '+(i+1));
+
 const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const pad=n=>String(n).padStart(2,'0');
 let day=new Date();day.setHours(12,0,0,0);
 let doc=0,key;
+const STORE='planer:'+PROFILE;
 // klucz wizyty: "numer dentysty|RRRR-MM-DD GG:MM"
 let data={['0|'+iso(day)+' 09:00']:{name:'Anna Przykładowa',tel:'000 000 000',price:'200',pay:'BLIK'},['0|'+iso(day)+' 09:30']:{name:'Jan Testowy',tel:'',price:'350',pay:''},['1|'+iso(day)+' 10:00']:{name:'Ewa Zmyślona',tel:'',price:'120',pay:'Karta'}};
 try{
-  const s=JSON.parse(localStorage.getItem('zeszyt2'));
+  const s=JSON.parse(localStorage.getItem(STORE)||localStorage.getItem('zeszyt2'));
   if(s)data=s;
-  else{const old=JSON.parse(localStorage.getItem('zeszyt'));
-    if(old){data={};for(const k in old)data['0|'+k]=old[k]}}
 }catch(e){}
-const save=()=>{try{localStorage.setItem('zeszyt2',JSON.stringify(data))}catch(e){}};
+const save=()=>{try{localStorage.setItem(STORE,JSON.stringify(data))}catch(e){}};
 const el=(tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e};
+const parse=k=>{const [d,rest]=k.split('|');const [date,time]=rest.split(' ');return {d:+d,date,time}};
+
 function render(){
   $('tabs').replaceChildren(...DOCS.map((n,i)=>{const b=el('button',n);b.setAttribute('role','tab');b.setAttribute('aria-selected',i===doc);b.onclick=()=>{doc=i;render()};return b}));
   $('title').textContent=day.toLocaleDateString('pl-PL',{day:'numeric',month:'long',year:'numeric'});
   const mon=new Date(day);mon.setDate(day.getDate()-(day.getDay()+6)%7);
   $('days').replaceChildren(...['Pn','Wt','Śr','Cz','Pt','So','Nd'].map((n,i)=>{const d=new Date(mon);d.setDate(mon.getDate()+i);const b=el('button',n+' '+d.getDate());b.setAttribute('aria-pressed',iso(d)===iso(day));b.onclick=()=>{day=d;render()};return b}));
   let paid=0,due=0;const rows=[];
-  for(let h=8;h<19;h++)for(const m of [0,30]){
-    const t=pad(h)+':'+pad(m),k=doc+'|'+iso(day)+' '+t,v=data[k];
-    const r=el('div','','row'+(m?' half':''));
+  for(let m=P.openHour*60;m<P.closeHour*60;m+=P.slotMinutes){
+    const t=pad(Math.floor(m/60))+':'+pad(m%60),k=doc+'|'+iso(day)+' '+t,v=data[k];
+    const r=el('div','','row'+(m%60?' half':''));
     r.append(el('span',t,'time'));
     if(v){
       v.pay?paid+=+v.price:due+=+v.price;
@@ -95,12 +129,12 @@ function render(){
 function open(k){
   key=k;const v=data[k]||{name:'',tel:'',price:'200',pay:''};
   for(const f of ['name','tel','price','pay'])$(f).value=v[f];
-  $('dh').textContent=DOCS[doc]+', godz. '+k.slice(13);$('note').textContent='';
+  $('dh').textContent=DOCS[doc]+', godz. '+parse(k).time;$('note').textContent='';
   $('del').hidden=$('sms').hidden=!data[k];$('del').textContent='Usuń';$('dlg').showModal();
 }
 $('form').onsubmit=()=>{data[key]={name:$('name').value,tel:$('tel').value,price:$('price').value||'0',pay:$('pay').value};save();render()};
 $('del').onclick=()=>{if($('del').textContent==='Usuń'){$('del').textContent='Na pewno usunąć?';return}delete data[key];save();render();$('dlg').close()};
-$('sms').onclick=()=>$('note').textContent=`Podgląd SMS (nic nie jest wysyłane): „Przypominamy o wizycie ${key.slice(2,12)} o ${key.slice(13)}.”`;
+$('sms').onclick=()=>{const p=parse(key);$('note').textContent=`Podgląd SMS (nic nie jest wysyłane): „Przypominamy o wizycie ${p.date} o ${p.time}. ${P.clinicName}.”`};
 $('close').onclick=()=>$('dlg').close();
 $('prev').onclick=()=>{day.setDate(day.getDate()-7);render()};
 $('next').onclick=()=>{day.setDate(day.getDate()+7);render()};
