@@ -42,12 +42,14 @@ nav{display:flex;gap:8px;align-items:center;justify-content:space-between;margin
 dialog{background:var(--surface);color:var(--ink);border:1px solid var(--mute);border-radius:10px;width:min(92vw,360px)}
 dialog input,dialog select{width:100%;margin:4px 0 10px}
 #sum{font-weight:700;margin:14px 0}
+#status{min-height:1.4em;margin:6px 0;font-weight:700}
 </style>
 </head>
 <body>
 <header class="band"><div><img id="logo" alt="" hidden><h1 id="appName">Dent planer</h1><span id="clinic"></span></div></header>
 <main>
 <p class="mute">Prototyp. Używaj tylko zmyślonych danych.</p>
+<p id="status" role="status">Ładowanie…</p>
 <div id="tabs" role="tablist" aria-label="Dentyści"></div>
 <nav><button id="prev" aria-label="Poprzedni tydzień">‹</button><strong id="title"></strong><button id="next" aria-label="Następny tydzień">›</button></nav>
 <div id="days"></div>
@@ -67,20 +69,17 @@ dialog input,dialog select{width:100%;margin:4px 0 10px}
 <p id="note" class="mute" role="status"></p>
 </form></dialog>
 <script>
-/* ===== KONFIGURACJA PROFILI ===== */
+/* ===== KONFIGURACJA ===== */
+const SUPABASE_URL='https://kivqcmxlcxqswynskmrz.supabase.co';
+const SUPABASE_KEY='sb_publishable_redpe4A1QtTsyEvrNmStng_XDKQNdpL'; // klucz publiczny (publishable), nigdy nie wklejaj tu service_role
 const PROFILES={
   dentRadzymin:{
     appName:'Dent planer',
-    clinicName:'Kass Dent Radzymin',
-    logo:'',            // adres obrazka logo (puste = bez logo)
-    dentists:20,
-    dentistNames:[],    // opcjonalnie np. ['Dr Kowalska','Dr Nowak']; brakujące to "Dentysta N"
-    openHour:8,
-    closeHour:20,       // ostatnia wizyta zaczyna się 30 min przed zamknięciem (19:30)
-    slotMinutes:30
+    clinicName:'Kass Dent Radzymin', // do czasu wczytania z bazy
+    logo:''                           // adres obrazka logo (puste = bez logo)
   }
 };
-const PROFILE='dentRadzymin';   // zmień razem z data-profile w <html>
+const PROFILE='dentRadzymin';   // = workplaces.code w bazie = data-profile w <html>
 const P=PROFILES[PROFILE];
 document.documentElement.dataset.profile=PROFILE;
 document.title=P.appName;
@@ -88,57 +87,114 @@ document.title=P.appName;
 const $=id=>document.getElementById(id);
 $('appName').textContent=P.appName;$('clinic').textContent=P.clinicName;
 if(P.logo){$('logo').src=P.logo;$('logo').alt=P.clinicName;$('logo').hidden=false}
-const DOCS=Array.from({length:P.dentists},(_,i)=>P.dentistNames[i]||'Dentysta '+(i+1));
 
+/* ===== DOSTĘP DO BAZY (Supabase REST, bez bibliotek) ===== */
+async function api(path,opts={}){
+  const r=await fetch(SUPABASE_URL+'/rest/v1/'+path,{...opts,headers:{apikey:SUPABASE_KEY,'Content-Type':'application/json',...(opts.headers||{})}});
+  const t=await r.text();
+  let j=null;try{j=t?JSON.parse(t):null}catch(e){}
+  if(!r.ok){const e=new Error((j&&j.message)||('HTTP '+r.status));e.status=r.status;e.code=j&&j.code;throw e}
+  return j;
+}
+function errMsg(e){
+  if(e.message==='NOWP')return `Nie znaleziono miejsca pracy „${PROFILE}”. Sprawdź dane startowe w bazie i polityki dostępu.`;
+  if(e.message==='NOWORKERS')return 'To miejsce pracy nie ma jeszcze żadnych pracowników w tabeli workers.';
+  if(e.status===409||e.code==='23505')return 'Ten termin jest już zajęty u tej osoby.';
+  if(e.status===404||e.code==='PGRST205'||e.code==='42P01')return 'Brak tabel w bazie. Uruchom skrypt SQL w Supabase.';
+  if(e.status===401||e.status===403||e.code==='42501')return 'Brak uprawnień do bazy (sprawdź polityki RLS).';
+  if(e instanceof TypeError)return 'Brak połączenia z bazą.';
+  return 'Błąd bazy: '+e.message;
+}
+const setStatus=(t)=>{$('status').textContent=t};
+const showErr=e=>setStatus('⚠ '+errMsg(e));
+
+/* ===== STAN ===== */
 const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const pad=n=>String(n).padStart(2,'0');
 let day=new Date();day.setHours(12,0,0,0);
-let doc=0,key;
-const STORE='planer:'+PROFILE;
-// klucz wizyty: "numer dentysty|RRRR-MM-DD GG:MM"
-let data={['0|'+iso(day)+' 09:00']:{name:'Anna Przykładowa',tel:'000 000 000',price:'200',pay:'BLIK'},['0|'+iso(day)+' 09:30']:{name:'Jan Testowy',tel:'',price:'350',pay:''},['1|'+iso(day)+' 10:00']:{name:'Ewa Zmyślona',tel:'',price:'120',pay:'Karta'}};
-try{
-  const s=JSON.parse(localStorage.getItem(STORE)||localStorage.getItem('zeszyt2'));
-  if(s)data=s;
-}catch(e){}
-const save=()=>{try{localStorage.setItem(STORE,JSON.stringify(data))}catch(e){}};
+let WP=null,workers=[],doc=0,appts=[],curTime='',curAppt=null,req=0;
+const W=()=>workers[doc];
 const el=(tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e};
-const parse=k=>{const [d,rest]=k.split('|');const [date,time]=rest.split(' ');return {d:+d,date,time}};
 
+async function init(){
+  try{
+    const w=await api('workplaces?code=eq.'+encodeURIComponent(PROFILE)+'&select=id,name,open_hour,close_hour,slot_minutes');
+    if(!w.length)throw new Error('NOWP');
+    WP=w[0];$('clinic').textContent=WP.name;
+    workers=await api('workers?workplace_id=eq.'+WP.id+'&active=eq.true&order=sort_order&select=id,name');
+    if(!workers.length)throw new Error('NOWORKERS');
+    await loadDay();
+  }catch(e){showErr(e)}
+}
+async function loadDay(){
+  const my=++req;
+  setStatus('Ładowanie…');appts=[];render();
+  const from=new Date(day);from.setHours(0,0,0,0);
+  const to=new Date(from);to.setDate(to.getDate()+1);
+  const rows=await api(`appointments?worker_id=eq.${W().id}&starts_at=gte.${encodeURIComponent(from.toISOString())}&starts_at=lt.${encodeURIComponent(to.toISOString())}&select=id,starts_at,client_name,client_phone,price,payment_method`);
+  if(my!==req)return;           // odpowiedź przestarzała (użytkownik zdążył kliknąć dalej)
+  appts=rows;setStatus('');render();
+}
+const go=()=>loadDay().catch(showErr);
+
+/* ===== WIDOK ===== */
 function render(){
-  $('tabs').replaceChildren(...DOCS.map((n,i)=>{const b=el('button',n);b.setAttribute('role','tab');b.setAttribute('aria-selected',i===doc);b.onclick=()=>{doc=i;render()};return b}));
+  $('tabs').replaceChildren(...workers.map((w,i)=>{const b=el('button',w.name);b.setAttribute('role','tab');b.setAttribute('aria-selected',i===doc);b.onclick=()=>{doc=i;go()};return b}));
   $('title').textContent=day.toLocaleDateString('pl-PL',{day:'numeric',month:'long',year:'numeric'});
   const mon=new Date(day);mon.setDate(day.getDate()-(day.getDay()+6)%7);
-  $('days').replaceChildren(...['Pn','Wt','Śr','Cz','Pt','So','Nd'].map((n,i)=>{const d=new Date(mon);d.setDate(mon.getDate()+i);const b=el('button',n+' '+d.getDate());b.setAttribute('aria-pressed',iso(d)===iso(day));b.onclick=()=>{day=d;render()};return b}));
+  $('days').replaceChildren(...['Pn','Wt','Śr','Cz','Pt','So','Nd'].map((n,i)=>{const d=new Date(mon);d.setDate(mon.getDate()+i);const b=el('button',n+' '+d.getDate());b.setAttribute('aria-pressed',iso(d)===iso(day));b.onclick=()=>{day=d;go()};return b}));
+  if(!WP||!W()){$('list').replaceChildren();$('sum').textContent='';return}
+  const byTime={};
+  for(const a of appts){const d=new Date(a.starts_at);byTime[pad(d.getHours())+':'+pad(d.getMinutes())]=a}
   let paid=0,due=0;const rows=[];
-  for(let m=P.openHour*60;m<P.closeHour*60;m+=P.slotMinutes){
-    const t=pad(Math.floor(m/60))+':'+pad(m%60),k=doc+'|'+iso(day)+' '+t,v=data[k];
+  for(let m=WP.open_hour*60;m<WP.close_hour*60;m+=WP.slot_minutes){
+    const t=pad(Math.floor(m/60))+':'+pad(m%60),v=byTime[t];
     const r=el('div','','row'+(m%60?' half':''));
     r.append(el('span',t,'time'));
     if(v){
-      v.pay?paid+=+v.price:due+=+v.price;
-      const w=el('button',v.name,'free who');w.onclick=()=>open(k);
-      const p=el('button',v.price+' zł · '+(v.pay||'do zapłaty'),v.pay?'paid':'');p.onclick=()=>open(k);
+      const price=Number(v.price)||0;
+      v.payment_method?paid+=price:due+=price;
+      const w=el('button',v.client_name,'free who');w.onclick=()=>open(t,v);
+      const p=el('button',price+' zł · '+(v.payment_method||'do zapłaty'),v.payment_method?'paid':'');p.onclick=()=>open(t,v);
       r.append(w,p);
-    }else{const f=el('button','+ wpisz wizytę','free');f.onclick=()=>open(k);r.append(f)}
+    }else{const f=el('button','+ wpisz wizytę','free');f.onclick=()=>open(t,null);r.append(f)}
     rows.push(r);
   }
   $('list').replaceChildren(...rows);
-  $('sum').textContent=`${DOCS[doc]}, ten dzień: zapłacone ${paid} zł, do zapłaty ${due} zł`;
+  $('sum').textContent=`${W().name}, ten dzień: zapłacone ${paid} zł, do zapłaty ${due} zł`;
 }
-function open(k){
-  key=k;const v=data[k]||{name:'',tel:'',price:'200',pay:''};
-  for(const f of ['name','tel','price','pay'])$(f).value=v[f];
-  $('dh').textContent=DOCS[doc]+', godz. '+parse(k).time;$('note').textContent='';
-  $('del').hidden=$('sms').hidden=!data[k];$('del').textContent='Usuń';$('dlg').showModal();
+
+/* ===== OKIENKO WIZYTY ===== */
+function open(t,a){
+  curTime=t;curAppt=a;
+  $('name').value=a?a.client_name:'';$('tel').value=a&&a.client_phone||'';
+  $('price').value=a?a.price:200;$('pay').value=a&&a.payment_method||'';
+  $('dh').textContent=W().name+', godz. '+t;$('note').textContent='';
+  $('del').hidden=$('sms').hidden=!a;$('del').textContent='Usuń';$('dlg').showModal();
 }
-$('form').onsubmit=()=>{data[key]={name:$('name').value,tel:$('tel').value,price:$('price').value||'0',pay:$('pay').value};save();render()};
-$('del').onclick=()=>{if($('del').textContent==='Usuń'){$('del').textContent='Na pewno usunąć?';return}delete data[key];save();render();$('dlg').close()};
-$('sms').onclick=()=>{const p=parse(key);$('note').textContent=`Podgląd SMS (nic nie jest wysyłane): „Przypominamy o wizycie ${p.date} o ${p.time}. ${P.clinicName}.”`};
+async function mutate(fn){
+  $('note').textContent='Zapisuję…';
+  try{await fn();$('dlg').close();await loadDay()}
+  catch(e){$('note').textContent='⚠ '+errMsg(e);$('del').textContent='Usuń'}
+}
+$('form').onsubmit=e=>{
+  e.preventDefault();
+  const body={client_name:$('name').value.trim(),client_phone:$('tel').value.trim()||null,price:Number($('price').value)||0,payment_method:$('pay').value||null};
+  mutate(()=>{
+    if(curAppt)return api('appointments?id=eq.'+curAppt.id,{method:'PATCH',headers:{Prefer:'return=minimal'},body:JSON.stringify(body)});
+    const [h,m]=curTime.split(':');const st=new Date(day);st.setHours(+h,+m,0,0);
+    return api('appointments',{method:'POST',headers:{Prefer:'return=minimal'},body:JSON.stringify({...body,workplace_id:WP.id,worker_id:W().id,starts_at:st.toISOString(),duration_min:WP.slot_minutes})});
+  });
+};
+$('del').onclick=()=>{
+  if($('del').textContent==='Usuń'){$('del').textContent='Na pewno usunąć?';return}
+  mutate(()=>api('appointments?id=eq.'+curAppt.id,{method:'DELETE',headers:{Prefer:'return=minimal'}}));
+};
+$('sms').onclick=()=>{$('note').textContent=`Podgląd SMS (nic nie jest wysyłane): „Przypominamy o wizycie ${iso(day)} o ${curTime}. ${WP.name}.”`};
 $('close').onclick=()=>$('dlg').close();
-$('prev').onclick=()=>{day.setDate(day.getDate()-7);render()};
-$('next').onclick=()=>{day.setDate(day.getDate()+7);render()};
-render();
+$('prev').onclick=()=>{day.setDate(day.getDate()-7);go()};
+$('next').onclick=()=>{day.setDate(day.getDate()+7);go()};
+init();
 </script>
 </body>
 </html>
