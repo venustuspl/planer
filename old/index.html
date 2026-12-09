@@ -43,11 +43,28 @@ dialog{background:var(--surface);color:var(--ink);border:1px solid var(--mute);b
 dialog input,dialog select{width:100%;margin:4px 0 10px}
 #sum{font-weight:700;margin:14px 0}
 #status{min-height:1.4em;margin:6px 0;font-weight:700}
+.band button{background:transparent;color:var(--on);border-color:var(--on)}
+#login form{max-width:360px;margin:24px auto}
+#login input{width:100%;margin:4px 0 12px}
+#lErr{min-height:1.4em;font-weight:700}
 </style>
 </head>
 <body>
-<header class="band"><div><img id="logo" alt="" hidden><h1 id="appName">Dent planer</h1><span id="clinic"></span></div></header>
-<main>
+<header class="band"><div><img id="logo" alt="" hidden><h1 id="appName">Dent planer</h1><span id="clinic"></span><button id="logout" hidden>Wyloguj</button></div></header>
+<main id="login" hidden>
+<form id="loginForm">
+<h2>Logowanie</h2>
+<label for="lLogin">Login</label>
+<input id="lLogin" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+<label for="lPass">Hasło</label>
+<input id="lPass" name="password" type="password" autocomplete="current-password" required>
+<label for="lPlace">Miejsce pracy</label>
+<input id="lPlace" name="workplace" autocapitalize="none" spellcheck="false" required>
+<button class="main" id="lGo">Zaloguj</button>
+<p id="lErr" role="alert"></p>
+</form>
+</main>
+<main id="app" hidden>
 <p class="mute">Prototyp. Używaj tylko zmyślonych danych.</p>
 <p id="status" role="status">Ładowanie…</p>
 <div id="tabs" role="tablist" aria-label="Dentyści"></div>
@@ -71,33 +88,61 @@ dialog input,dialog select{width:100%;margin:4px 0 10px}
 <script>
 /* ===== KONFIGURACJA ===== */
 const SUPABASE_URL='https://kivqcmxlcxqswynskmrz.supabase.co';
-const SUPABASE_KEY='sb_publishable_redpe4A1QtTsyEvrNmStng_XDKQNdpL'; // klucz publiczny (publishable), nigdy nie wklejaj tu service_role
+const SUPABASE_KEY='sb_publishable_redpe4A1QtTsyEvrNmStng_XDKQNdpL'; // klucz publiczny (publishable), nigdy nie wklejaj tu secret/service_role
+const LOGIN_DOMAIN='planer.local';   // login+miejsce pracy zamieniane są na e-mail: login@miejscepracy.planer.local
+const SKEY='planer:session';
 const PROFILES={
-  dentRadzymin:{
-    appName:'Dent planer',
-    clinicName:'Kass Dent Radzymin', // do czasu wczytania z bazy
-    logo:''                           // adres obrazka logo (puste = bez logo)
-  }
+  dentRadzymin:{appName:'Dent planer',logo:''}   // logo: adres obrazka (puste = bez logo)
 };
-const PROFILE='dentRadzymin';   // = workplaces.code w bazie = data-profile w <html>
-const P=PROFILES[PROFILE];
-document.documentElement.dataset.profile=PROFILE;
-document.title=P.appName;
+let PROFILE='dentRadzymin';   // = workplaces.code w bazie = data-profile w <html>
 
 const $=id=>document.getElementById(id);
-$('appName').textContent=P.appName;$('clinic').textContent=P.clinicName;
-if(P.logo){$('logo').src=P.logo;$('logo').alt=P.clinicName;$('logo').hidden=false}
+function applyProfile(code){
+  PROFILE=code;
+  const p=PROFILES[code]||{appName:'Dent planer',logo:''};
+  document.documentElement.dataset.profile=code;
+  document.title=p.appName;$('appName').textContent=p.appName;
+  $('logo').hidden=!p.logo;if(p.logo)$('logo').src=p.logo;
+}
+
+/* ===== SESJA I LOGOWANIE (Supabase Auth) ===== */
+let session=null;
+function saveSession(s){session=s;try{s?localStorage.setItem(SKEY,JSON.stringify(s)):localStorage.removeItem(SKEY)}catch(e){}}
+async function authReq(path,body){
+  const r=await fetch(SUPABASE_URL+'/auth/v1/'+path,{method:'POST',headers:{apikey:SUPABASE_KEY,'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const j=await r.json().catch(()=>null);
+  if(!r.ok){const e=new Error((j&&(j.msg||j.message||j.error_description))||('HTTP '+r.status));e.status=r.status;e.auth=true;throw e}
+  return j;
+}
+let refreshing=null;
+function refresh(){
+  if(!session)return Promise.reject(new Error('NOSESSION'));
+  if(!refreshing)refreshing=authReq('token?grant_type=refresh_token',{refresh_token:session.refresh})
+    .then(j=>saveSession({...session,access:j.access_token,refresh:j.refresh_token}))
+    .finally(()=>{refreshing=null});
+  return refreshing;
+}
+function logout(expired,msg){
+  const s=session;
+  if(s&&!expired)fetch(SUPABASE_URL+'/auth/v1/logout',{method:'POST',headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+s.access}}).catch(()=>{});
+  saveSession(null);WP=null;workers=[];appts=[];doc=0;req++;
+  if($('dlg').open)$('dlg').close();
+  $('app').hidden=true;$('logout').hidden=true;$('login').hidden=false;
+  $('lPass').value='';$('lErr').textContent=msg||'';$('clinic').textContent='';
+}
 
 /* ===== DOSTĘP DO BAZY (Supabase REST, bez bibliotek) ===== */
-async function api(path,opts={}){
-  const r=await fetch(SUPABASE_URL+'/rest/v1/'+path,{...opts,headers:{apikey:SUPABASE_KEY,'Content-Type':'application/json',...(opts.headers||{})}});
+async function api(path,opts={},retry=true){
+  const headers={apikey:SUPABASE_KEY,'Content-Type':'application/json',...(opts.headers||{})};
+  if(session)headers.Authorization='Bearer '+session.access;
+  const r=await fetch(SUPABASE_URL+'/rest/v1/'+path,{...opts,headers});
   const t=await r.text();
   let j=null;try{j=t?JSON.parse(t):null}catch(e){}
+  if(r.status===401&&retry&&session){await refresh();return api(path,opts,false)}
   if(!r.ok){const e=new Error((j&&j.message)||('HTTP '+r.status));e.status=r.status;e.code=j&&j.code;throw e}
   return j;
 }
 function errMsg(e){
-  if(e.message==='NOWP')return `Nie znaleziono miejsca pracy „${PROFILE}”. Sprawdź dane startowe w bazie i polityki dostępu.`;
   if(e.message==='NOWORKERS')return 'To miejsce pracy nie ma jeszcze żadnych pracowników w tabeli workers.';
   if(e.status===409||e.code==='23505')return 'Ten termin jest już zajęty u tej osoby.';
   if(e.status===404||e.code==='PGRST205'||e.code==='42P01')return 'Brak tabel w bazie. Uruchom skrypt SQL w Supabase.';
@@ -105,8 +150,11 @@ function errMsg(e){
   if(e instanceof TypeError)return 'Brak połączenia z bazą.';
   return 'Błąd bazy: '+e.message;
 }
-const setStatus=(t)=>{$('status').textContent=t};
-const showErr=e=>setStatus('⚠ '+errMsg(e));
+const setStatus=t=>{$('status').textContent=t};
+function showErr(e){
+  if(e.message==='NOSESSION'||e.auth){logout(true,'Sesja wygasła. Zaloguj się ponownie.');return}
+  setStatus('⚠ '+errMsg(e));
+}
 
 /* ===== STAN ===== */
 const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
@@ -116,15 +164,21 @@ let WP=null,workers=[],doc=0,appts=[],curTime='',curAppt=null,req=0;
 const W=()=>workers[doc];
 const el=(tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e};
 
+async function startApp(){
+  $('lErr').textContent='';$('login').hidden=true;$('app').hidden=false;$('logout').hidden=false;setStatus('Ładowanie…');
+  try{await init()}
+  catch(e){
+    if(e.message==='NOWP'){logout(false,'Brak dostępu do tego miejsca pracy.');return}
+    showErr(e);
+  }
+}
 async function init(){
-  try{
-    const w=await api('workplaces?code=eq.'+encodeURIComponent(PROFILE)+'&select=id,name,open_hour,close_hour,slot_minutes');
-    if(!w.length)throw new Error('NOWP');
-    WP=w[0];$('clinic').textContent=WP.name;
-    workers=await api('workers?workplace_id=eq.'+WP.id+'&active=eq.true&order=sort_order&select=id,name');
-    if(!workers.length)throw new Error('NOWORKERS');
-    await loadDay();
-  }catch(e){showErr(e)}
+  const w=await api('workplaces?code=ilike.'+encodeURIComponent(session.workplace)+'&select=id,code,name,open_hour,close_hour,slot_minutes');
+  if(!w.length)throw new Error('NOWP');
+  WP=w[0];applyProfile(WP.code);$('clinic').textContent=WP.name;
+  workers=await api('workers?workplace_id=eq.'+WP.id+'&active=eq.true&order=sort_order&select=id,name');
+  if(!workers.length)throw new Error('NOWORKERS');
+  await loadDay();
 }
 async function loadDay(){
   const my=++req;
@@ -132,7 +186,7 @@ async function loadDay(){
   const from=new Date(day);from.setHours(0,0,0,0);
   const to=new Date(from);to.setDate(to.getDate()+1);
   const rows=await api(`appointments?worker_id=eq.${W().id}&starts_at=gte.${encodeURIComponent(from.toISOString())}&starts_at=lt.${encodeURIComponent(to.toISOString())}&select=id,starts_at,client_name,client_phone,price,payment_method`);
-  if(my!==req)return;           // odpowiedź przestarzała (użytkownik zdążył kliknąć dalej)
+  if(my!==req)return;           // odpowiedź przestarzała
   appts=rows;setStatus('');render();
 }
 const go=()=>loadDay().catch(showErr);
@@ -175,7 +229,10 @@ function open(t,a){
 async function mutate(fn){
   $('note').textContent='Zapisuję…';
   try{await fn();$('dlg').close();await loadDay()}
-  catch(e){$('note').textContent='⚠ '+errMsg(e);$('del').textContent='Usuń'}
+  catch(e){
+    if(e.message==='NOSESSION'||e.auth){showErr(e);return}
+    $('note').textContent='⚠ '+errMsg(e);$('del').textContent='Usuń';
+  }
 }
 $('form').onsubmit=e=>{
   e.preventDefault();
@@ -194,7 +251,31 @@ $('sms').onclick=()=>{$('note').textContent=`Podgląd SMS (nic nie jest wysyłan
 $('close').onclick=()=>$('dlg').close();
 $('prev').onclick=()=>{day.setDate(day.getDate()-7);go()};
 $('next').onclick=()=>{day.setDate(day.getDate()+7);go()};
-init();
+
+/* ===== FORMULARZ LOGOWANIA ===== */
+$('loginForm').onsubmit=async e=>{
+  e.preventDefault();
+  const login=$('lLogin').value.trim(),place=$('lPlace').value.trim();
+  if(!/^[a-z0-9._-]{2,40}$/i.test(login)||!/^[a-z0-9]{2,40}$/i.test(place)){
+    $('lErr').textContent='Login lub miejsce pracy zawiera niedozwolone znaki.';return}
+  $('lGo').disabled=true;$('lErr').textContent='Logowanie…';
+  try{
+    const j=await authReq('token?grant_type=password',{email:(login+'@'+place+'.'+LOGIN_DOMAIN).toLowerCase(),password:$('lPass').value});
+    saveSession({access:j.access_token,refresh:j.refresh_token,workplace:place});
+    await startApp();
+  }catch(err){
+    $('lErr').textContent=err.auth?(err.status===429?'Zbyt wiele prób. Spróbuj za chwilę.':'Nieprawidłowy login, hasło lub miejsce pracy.'):errMsg(err);
+  }finally{$('lGo').disabled=false}
+};
+$('logout').onclick=()=>logout(false,'');
+
+/* ===== START ===== */
+(async()=>{
+  try{const s=JSON.parse(localStorage.getItem(SKEY));if(s&&s.refresh)session=s}catch(e){}
+  $('lPlace').value=(session&&session.workplace)||PROFILE;
+  if(!session){logout(true,'');return}
+  try{await refresh();await startApp()}catch(e){logout(true,'')}
+})();
 </script>
 </body>
 </html>

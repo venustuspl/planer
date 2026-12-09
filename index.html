@@ -47,6 +47,8 @@ dialog input,dialog select{width:100%;margin:4px 0 10px}
 #login form{max-width:360px;margin:24px auto}
 #login input{width:100%;margin:4px 0 12px}
 #lErr{min-height:1.4em;font-weight:700}
+dialog input[type=checkbox]{width:auto;margin:3px 8px 0 0;flex:none}
+.chk{display:flex;align-items:flex-start;margin-bottom:10px}
 </style>
 </head>
 <body>
@@ -77,6 +79,7 @@ dialog input,dialog select{width:100%;margin:4px 0 10px}
 <h2 id="dh"></h2>
 <label>Klient<input id="name" required></label>
 <label>Telefon<input id="tel" type="tel"></label>
+<label class="chk"><input id="consent" type="checkbox"><span>Pacjent wyraził zgodę na SMS z przypomnieniem o wizycie</span></label>
 <label>Cena (zł)<input id="price" type="number" min="0" value="200"></label>
 <label>Płatność<select id="pay"><option value="">Nieopłacone</option><option>Gotówka</option><option>Karta</option><option>BLIK</option></select></label>
 <button class="main">Zapisz</button>
@@ -185,7 +188,7 @@ async function loadDay(){
   setStatus('Ładowanie…');appts=[];render();
   const from=new Date(day);from.setHours(0,0,0,0);
   const to=new Date(from);to.setDate(to.getDate()+1);
-  const rows=await api(`appointments?worker_id=eq.${W().id}&starts_at=gte.${encodeURIComponent(from.toISOString())}&starts_at=lt.${encodeURIComponent(to.toISOString())}&select=id,starts_at,client_name,client_phone,price,payment_method`);
+  const rows=await api(`appointments?worker_id=eq.${W().id}&starts_at=gte.${encodeURIComponent(from.toISOString())}&starts_at=lt.${encodeURIComponent(to.toISOString())}&select=id,starts_at,client_name,client_phone,price,payment_method,sms_consent,reminder_sent_at`);
   if(my!==req)return;           // odpowiedź przestarzała
   appts=rows;setStatus('');render();
 }
@@ -208,7 +211,7 @@ function render(){
     if(v){
       const price=Number(v.price)||0;
       v.payment_method?paid+=price:due+=price;
-      const w=el('button',v.client_name,'free who');w.onclick=()=>open(t,v);
+      const w=el('button',v.client_name+(v.reminder_sent_at?' · SMS wysłany':''),'free who');w.onclick=()=>open(t,v);
       const p=el('button',price+' zł · '+(v.payment_method||'do zapłaty'),v.payment_method?'paid':'');p.onclick=()=>open(t,v);
       r.append(w,p);
     }else{const f=el('button','+ wpisz wizytę','free');f.onclick=()=>open(t,null);r.append(f)}
@@ -222,7 +225,7 @@ function render(){
 function open(t,a){
   curTime=t;curAppt=a;
   $('name').value=a?a.client_name:'';$('tel').value=a&&a.client_phone||'';
-  $('price').value=a?a.price:200;$('pay').value=a&&a.payment_method||'';
+  $('consent').checked=!!(a&&a.sms_consent);$('price').value=a?a.price:200;$('pay').value=a&&a.payment_method||'';
   $('dh').textContent=W().name+', godz. '+t;$('note').textContent='';
   $('del').hidden=$('sms').hidden=!a;$('del').textContent='Usuń';$('dlg').showModal();
 }
@@ -234,9 +237,21 @@ async function mutate(fn){
     $('note').textContent='⚠ '+errMsg(e);$('del').textContent='Usuń';
   }
 }
+function normPhone(v){
+  let d=v.replace(/[\s()-]/g,'');
+  if(d.startsWith('+'))d=d.slice(1);
+  if(d.startsWith('0048'))d=d.slice(4);
+  if(/^\d{9}$/.test(d))return '48'+d;
+  if(/^48\d{9}$/.test(d))return d;
+  return null;
+}
 $('form').onsubmit=e=>{
   e.preventDefault();
-  const body={client_name:$('name').value.trim(),client_phone:$('tel').value.trim()||null,price:Number($('price').value)||0,payment_method:$('pay').value||null};
+  const tel=$('tel').value.trim();let phone=null;
+  if(tel){phone=normPhone(tel);if(!phone){$('note').textContent='⚠ Numer telefonu: podaj 9 cyfr, np. 500 600 700.';return}}
+  const consent=$('consent').checked;
+  if(consent&&!phone){$('note').textContent='⚠ Zgoda na SMS wymaga numeru telefonu.';return}
+  const body={client_name:$('name').value.trim(),client_phone:phone,sms_consent:consent,price:Number($('price').value)||0,payment_method:$('pay').value||null};
   mutate(()=>{
     if(curAppt)return api('appointments?id=eq.'+curAppt.id,{method:'PATCH',headers:{Prefer:'return=minimal'},body:JSON.stringify(body)});
     const [h,m]=curTime.split(':');const st=new Date(day);st.setHours(+h,+m,0,0);
