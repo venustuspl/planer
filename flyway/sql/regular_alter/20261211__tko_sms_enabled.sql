@@ -1,0 +1,1 @@
+update workplaces set sms_enabled = true, sms_sender = null where code = 'dentRadzymin';
