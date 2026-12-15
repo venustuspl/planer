@@ -24,9 +24,15 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
 Deno.serve(async (req) => {
-  if (req.headers.get("x-cron-secret") !== Deno.env.get("CRON_SECRET")) {
-    return new Response("forbidden", { status: 403 });
+  const sent = req.headers.get("x-cron-secret");
+  const expected = Deno.env.get("CRON_SECRET");
+  if (!expected) return new Response("funkcja nie widzi sekretu CRON_SECRET", { status: 500 });
+  if (!sent) return new Response("brak naglowka x-cron-secret", { status: 403 });
+  if (!sent) return new Response("brak naglowka x-cron-secret", { status: 403 });
+  if (sent.trim() !== expected.trim()) {
+    return new Response(`zly x-cron-secret (naglowek: ${sent.length} znakow, sekret: ${expected.length} znakow)`, { status: 403 });
   }
+  
   const mode = Deno.env.get("SMS_MODE") ?? "test";
   if (mode === "off") return json({ mode, note: "SMS_MODE=off, nic nie robię" });
   const live = mode === "live";
@@ -45,6 +51,10 @@ Deno.serve(async (req) => {
   const results: Array<Record<string, unknown>> = [];
 
   for (const wp of workplaces ?? []) {
+    if (!wp.sms_sender) {
+      results.push({ workplace: wp.id, status: "pominięto: brak sms_sender" });
+      continue;
+    }
     const from = new Date(Date.now() + 3600e3).toISOString();        // za co najmniej 1 godzinę
     const to = new Date(Date.now() + 24 * 3600e3).toISOString();     // najpóźniej za 24 godziny
 
